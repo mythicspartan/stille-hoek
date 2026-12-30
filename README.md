@@ -47,3 +47,7 @@ Meerdere mensen kunnen in dezelfde wereld bouwen. De wereld staat dan in een Fir
 Het adres is geen geheim. Een wereld is alleen te vinden met de code van 20 tekens in de link (`#samen-...`). Wie de link heeft, kan bouwen en ook weghalen: deel hem dus alleen met mensen die je vertrouwt. De regels weigeren een tegel op een plek die al bezet is.
 
 Verander `era.start` in `js/data.js` niet meer: gezamenlijke werelden beginnen daarmee, en de starttegels staan niet in de database.
+
+## Veroveren
+
+Tegen elkaar op een vaste kaart van 91 tegels (`js/strijd.js`), in dezelfde database. De regels in `firebase-regels.json` zijn daarvoor uitgebreid: publiceer ze opnieuw na een wijziging. De server weigert een aanval als een van beide spelers op vrede staat, als de ander er niet is, of als de tegel intussen veranderd is. Het aantal soldaten en het goud worden niet door de server nagerekend.

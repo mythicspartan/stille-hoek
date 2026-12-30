@@ -430,7 +430,7 @@ function legTegel(q, r, type, { anim = false, herstel = null, rot = null } = {})
   return t;
 }
 function plek(q, r) {
-  const k = sleutel(q, r), vrij = !tegels.has(k) && DIRS.some(([a, b]) => tegels.has(sleutel(q + a, r + b)));
+  const k = sleutel(q, r), vrij = !samen?.strijd && !tegels.has(k) && DIRS.some(([a, b]) => tegels.has(sleutel(q + a, r + b)));
   if (vrij && !open.has(k)) { const [x, z] = midden(q, r); open.set(k, plaats(P.ring, x, -.02, z)); }
   if (!vrij && open.has(k)) { const s = open.get(k); s.pool.weg(s.id); open.delete(k); }
 }

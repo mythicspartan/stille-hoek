@@ -140,7 +140,7 @@ function toetsBeweeg(dt) {
   const as = (a, b, c, d) => (toetsen.has(a) || toetsen.has(b) ? 1 : 0) - (toetsen.has(c) || toetsen.has(d) ? 1 : 0), x = as('d', 'arrowright', 'a', 'arrowleft'), z = as('s', 'arrowdown', 'w', 'arrowup'), v = afstand * .6 * dt;
   wens.x += (Math.cos(az) * x + Math.sin(az) * z) * v; wens.z += (-Math.sin(az) * x + Math.cos(az) * z) * v;
 }
-function naarKamp() { const k = [...tegels.values()].find(t => t.gebs.some(g => g.id === 'kamp')); if (k) { wens.x = k.x; wens.z = k.z; wens.d = Math.min(wens.d, 18); } }
+function naarKamp() { if (samen?.strijd && mijnBurcht()) { naarBurcht(); return; } const k = [...tegels.values()].find(t => t.gebs.some(g => g.id === 'kamp')); if (k) { wens.x = k.x; wens.z = k.z; wens.d = Math.min(wens.d, 18); } }
 
 // ---------- plaatsen
 let modus = 'natuur', project = 'bos', keus = 0, mix = new Set(['hout']), zweef = null;
@@ -153,7 +153,7 @@ const doelen = () => { const M = missieInfo(), alle = [...tegels.values()], x = 
     ...(x.project ? [{ tekst: `Project ${era.projecten[x.project][0][0].toLowerCase()}`, ok: n(x.project) > 0 }] : []),
     ...(x.projecten ? [{ tekst: `${x.projecten} projecten`, stand: `${Math.min(n(), x.projecten)} van ${x.projecten} projecten`, ok: n() >= x.projecten }] : [])]; };
 function toonMissie() {
-  const M = missieInfo(); $('titel').textContent = M ? M.naam : samen ? 'Samen' : 'Stille hoek'; $('missie').hidden = !M; $('menu-wereld').hidden = !!M || !!samen; toonSpelers(); $('menu-missie').hidden = !M; if (!M) return;
+  const M = missieInfo(); $('titel').textContent = M ? M.naam : samen ? (samen.strijd ? 'Veroveren' : 'Samen') : 'Stille hoek'; $('missie').hidden = !M; $('menu-wereld').hidden = !!M || !!samen; toonSpelers(); $('menu-missie').hidden = !M; if (!M) return;
   $('m-sterren').textContent = `${missie.sterren}/${M.sterren}`; $('m-tegels').textContent = missie.over; $('m-balk').style.width = Math.min(100, missie.sterren / M.sterren * 100) + '%';
   $('m-extra').innerHTML = doelen().slice(1).map(d => `<li class="${d.ok ? 'ja' : ''}">${ic(d.ok ? 'ja' : 'ster')}${d.stand || d.tekst}</li>`).join('');
 }
@@ -193,13 +193,13 @@ function beginMissie(id) { const M = era.missies.find(m => m.id === id); schrijf
 function hervatMissie() { if (missie) { $('d-start').close(); return; } const d = lees(OPSLAG + '-missie'), m = geldigeMissie(d?.missie); if (m) { schrijf(); wissel(m, d); } }
 function toonStart() {
   clearTimeout(hoofdT); const d = missie ? { missie } : lees(OPSLAG + '-missie'), m = geldigeMissie(d?.missie), M = m && era.missies.find(x => x.id === m.id), klaar = era.missies.filter(x => verhaal[x.id]).length;
-  $('b-samenkeus').hidden = !kan();
+  $('b-samenkeus').hidden = $('b-strijdkeus').hidden = !kan();
   $('s-verder').hidden = !m; if (m) $('s-verder').textContent = `Verder met ${M.naam}`; $('s-stand').textContent = `${klaar} van ${era.missies.length} hoofdstukken gehaald`;
   $('hoofdstukken').innerHTML = era.missies.map((x, i) => { const mag = !i || verhaal[era.missies[i - 1].id] || verhaal[x.id];
     return `<li><button type="button" ${mag ? `data-doe="intro:${x.id}"` : 'disabled'}><b>${i + 1}</b><span>${x.naam}<small>${!mag ? 'Haal eerst het vorige hoofdstuk' : verhaal[x.id] ? `Beste: ${verhaal[x.id]} sterren, doel ${x.sterren}` : `${x.sterren} sterren in ${x.tegels} tegels`}</small></span>${verhaal[x.id] ? ic('ja') : ''}</button></li>`; }).join('');
   document.querySelectorAll('dialog[open]').forEach(d => d.close()); $('d-start').showModal(); $('d-start').scrollTop = 0;
 }
-function doe(s) { const [w, id] = s.split(':'); ({ intro: () => toonHoofdstuk('intro', id), begin: () => beginMissie(id), hoofdstukken: toonStart, start: () => { samenPoging++; toonStart(); }, samen: () => samen ? $('d-start').close() : toonSamen(), samenin: () => startSamen(id), samenanders: () => samenVorm(false), nodig: nodigUit, eindeloos: speelEindeloos, verder: hervatMissie, sluit: () => $('d-hoofdstuk').close(), opnieuw: () => toonHoofdstuk('intro') })[w](); }
+function doe(s) { const [w, id] = s.split(':'); ({ intro: () => toonHoofdstuk('intro', id), begin: () => beginMissie(id), hoofdstukken: toonStart, start: () => { samenPoging++; toonStart(); }, samen: () => samen && !samen.strijd ? $('d-start').close() : toonSamen(null, false), tegen: () => samen?.strijd ? $('d-start').close() : toonSamen(null, true), vrede: wisselStrijd, train: () => train(+id), helft: () => { samen.strijd.helft = !samen.strijd.helft; tekenDoelen(); toonStrijd(); }, herbouw: () => { $('d-strijd').close(); zetBurcht(); }, strijddicht: () => $('d-strijd').close(), rondevraag: vraagRonde, ronde: () => { document.querySelectorAll('dialog[open]').forEach(d => d.close()); nieuweRonde(); }, samenin: () => startSamen(id), samenanders: () => samenVorm(false), nodig: nodigUit, eindeloos: speelEindeloos, verder: hervatMissie, sluit: () => $('d-hoofdstuk').close(), opnieuw: () => toonHoofdstuk('intro') })[w](); }
 
 const receptVoor = s => Object.keys(era.recepten).find(id => { const k = Object.keys(era.recepten[id].kost); return k.length === s.size && k.every(m => s.has(m)); });
 function onthoud(s) { stapel.push(s); if (stapel.length > 60) stapel.shift(); $('b-terug').disabled = false; }
@@ -276,6 +276,7 @@ function legHand(q, r, rot) {
 }
 function tik(x, y) {
   const g = grond(x, y); if (!g) return; const [gx, gz] = g, [q, r] = naarHex(gx, gz), k = sleutel(q, r), t = tegels.get(k);
+  if (modus === 'strijd') { tikStrijd(k); return; }
   if (modus === 'natuur') { if (missie && !missie.over) { toonHoofdstuk(missie.klaar ? 'einde' : 'op'); return; } if (open.has(k)) proefT?.t.k === k ? leg() : zetProef(q, r); else if (proefT) wisProef(); else melding(t ? 'Leg je tegel op een open plek aan de rand' : 'Leg hem tegen je wereld aan'); return; }
   if (modus === 'project') { bouwProject(gx, gz); return; }
   if (!t) return;
@@ -295,7 +296,7 @@ function tik(x, y) {
 }
 const spook = new THREE.Mesh(new THREE.CylinderGeometry(.93, .93, .05, 6), new THREE.MeshBasicMaterial({ transparent: true, opacity: .6, depthWrite: false })); spook.visible = false; scene.add(spook);
 function toonSpook() {
-  spook.visible = false; if (proefT || modus === 'project' || !zweef || vingers.size) return; const g = grond(...zweef); if (!g) return; const [q, r] = naarHex(...g), k = sleutel(q, r), t = tegels.get(k);
+  spook.visible = false; if (proefT || modus === 'project' || modus === 'strijd' || !zweef || vingers.size) return; const g = grond(...zweef); if (!g) return; const [q, r] = naarHex(...g), k = sleutel(q, r), t = tegels.get(k);
   const mag = modus === 'natuur' ? open.has(k) && !(missie && !missie.over) : modus === 'bouwen' ? t && vrijePlekken(t).length : t?.gebs.some(g => g.id !== 'kamp');
   if (!mag) return; const [x, z] = midden(q, r); spook.visible = true; spook.position.set(x, t ? .04 : -.03, z);
   spook.material.color.set(modus === 'weg' ? 0xff7a5c : modus === 'bouwen' ? 0xffd65c : era.tegels[delen(hand[0])[0]].kleur); spook.material.opacity = t ? .4 : .7;
@@ -329,7 +330,7 @@ function toonProject() {
   $('pr-naam').textContent = naam; $('pr-tekst').textContent = tekst; $('pr-balk').style.width = Math.min(100, heb / kost * 100) + '%';
   $('pr-stand').textContent = heb < kost ? `${heb} van ${kost} punten voor ${project}` : projectPlekken(project).length ? `Kost ${kost} punten. Tik op een gouden plek.` : `Genoeg punten! Maak nog een vrije driehoek ${project}.`;
 }
-function zetStand(s) { modus = s; wisProef(); toonKansen(); for (const p of ['natuur', 'bouwen', 'project', 'weg']) $('p-' + p).hidden = p !== s; document.querySelectorAll('[data-stand]').forEach(b => b.setAttribute('aria-pressed', b.dataset.stand === s)); }
+function zetStand(s) { if (samen?.strijd) s = 'strijd'; modus = s; wisProef(); toonKansen(); for (const p of ['natuur', 'bouwen', 'project', 'weg', 'strijd']) $('p-' + p).hidden = p !== s; document.querySelectorAll('[data-stand]').forEach(b => b.setAttribute('aria-pressed', b.dataset.stand === s)); }
 function toonRecept() {
   document.querySelectorAll('#mats button').forEach(b => b.setAttribute('aria-pressed', mix.has(b.dataset.m)));
   const id = receptVoor(mix), [naam, kost, tekst] = $('r-tekst').children, R = era.recepten[id];
@@ -428,7 +429,7 @@ function sfeer(dt, tijd) {
 // ---------- hoofdlus
 let vorig = 0, seconde = 0, opslagT = 0, bouwT = 25, tijd = 0;
 function simuleer(dt) {
-  tijd += dt; animeer(dt); valBomen(dt); for (const b of bewoners) b.stap(dt, tijd); beweegDieren(dt, tijd);
+  tijd += dt; animeer(dt); valBomen(dt); for (const b of bewoners) b.stap(dt, tijd); beweegDieren(dt, tijd); beweegLand(dt, tijd);
   if ((seconde += dt) >= 1) { groei(seconde); seconde = 0; }
   if ((bouwT -= dt) < 0) { bouwT = 22; if ($('i-zelf').checked && !missie && !samen) zelfBouwen(); }
 }
