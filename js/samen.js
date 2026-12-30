@@ -1,16 +1,51 @@
-// Samen bouwen aan een gedeelde wereld, via de opslag die bij het artifact hoort (window.claude).
-// Elke tegel is een eigen document, zodat twee mensen elkaar niet overschrijven:
-//   samen/w1/tegels/<q>_<r>  { t: soort, d: draaiing, r: rivierzijden, v: wie, S: supertegel, P: [project, hoek, nummer], H: { plek: [gebouw, klaar, wie, materiaal] } }
-//   samen/w1/spelers/<wie>~<toestel>  { wie, naam, kleur, n: aantal tegels, plus: verdiend, min: uitgegeven }
+// Samen bouwen aan een gedeelde wereld, bewaard in een Firebase Realtime Database (adres in instelling.js).
+// We gebruiken alleen de webadressen van die database, dus er is geen extra bibliotheek nodig.
+// Een wereld heeft een geheime code van 20 tekens; wie de link met die code heeft, bouwt mee.
+//   werelden/<code>/start                 tijdstip waarop de wereld begon
+//   werelden/<code>/tegels/<q>_<r>        { t: soort, d: draaiing, r: rivierzijden, v: wie, S: supertegel, P: [project, hoek, nummer], H: { p<plek>: { b: gebouw, af, v: wie, in: materiaal } } }
+//   werelden/<code>/spelers/<wie>         { naam, n: aantal tegels, plus: verdiend, min: uitgegeven }
+//   werelden/<code>/hier/<wie>            { naam, ts, q, r } wie er nu is en waar die een tegel past
+// Een zet gaat in een keer naar de server: helemaal of helemaal niet. De regels (firebase-regels.json) weigeren een tegel op een bezette plek.
 // De pot met punten is de som van alle spelers; ieder schrijft alleen zijn eigen bijdrage.
 // De startwereld staat niet in de opslag maar komt uit data.js: verander era.start dus niet meer.
 let samen = null;
-const SAMENPAD = 'samen/w1/', KLEUREN = [0xe2604a, 0x3f86c9, 0xe0913f, 0x8f5bb5, 0x2f9c74, 0xd9558c, 0x5c6fd6, 0xb98a1f];
+const KLEUREN = [0xe2604a, 0x3f86c9, 0xe0913f, 0x8f5bb5, 0x2f9c74, 0xd9558c, 0x5c6fd6, 0xb98a1f];
 const kleurVan = id => KLEUREN[[...String(id)].reduce((a, c) => a * 31 + c.charCodeAt(0) >>> 0, 7) % KLEUREN.length];
 const netteNaam = s => (typeof s === 'string' ? s.replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, 20) : '') || 'Iemand';
-const docId = k => k.replace(',', '_');
+const docId = k => k.replace(',', '_'), kan = () => !!SAMEN_DB && !window.claude;
 const lokaal = (k, maak) => { try { let v = localStorage.getItem(k); if (!v && maak) localStorage.setItem(k, v = maak()); return v; } catch { return maak?.(); } };
-const wacht = (ms, v = null) => new Promise(r => setTimeout(r, ms, v));
+const wacht = ms => new Promise(r => setTimeout(r, ms));
+const willekeurig = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), x => 'abcdefghijkmnpqrstuvwxyz23456789'[x % 32]).join('');
+const codeUit = s => /(?:^|samen-)([a-z0-9]{20})$/.exec(String(s).trim())?.[1] || null;
+const samenLink = code => location.href.split('#')[0] + '#samen-' + code;
+
+// ---------- de opslag
+const adres = (code, pad = '', extra = {}) => { const u = new URL(SAMEN_DB); u.pathname = `/werelden/${code}${pad}.json`; for (const k in extra) u.searchParams.set(k, extra[k]); return u.href; };
+async function stuur(code, pad, methode, inhoud, rest) { // geeft true, of false als de server het weigert; gooit bij geen verbinding
+  const r = await fetch(adres(code, pad, { print: 'silent' }), { method: methode, body: inhoud === undefined ? undefined : JSON.stringify(inhoud), signal: AbortSignal.timeout?.(15000), ...rest });
+  if (r.status === 400 || r.status === 401 || r.status === 403) return false; if (!r.ok) throw new Error('opslag ' + r.status); return true;
+}
+function zetPad(boom, delen, w) { const [k, ...r] = delen; if (k === undefined) return w ?? null; const uit = { ...(boom && typeof boom === 'object' ? boom : {}) }, v = zetPad(uit[k], r, w); if (v === null || v === undefined || (typeof v === 'object' && !Object.keys(v).length)) delete uit[k]; else uit[k] = v; return uit; }
+// Houdt een live kopie van de hele wereld bij en zegt welke delen veranderden.
+function luister(S, opNieuws) {
+  let bron = null, gezien = Date.now();
+  const verwerk = l => { const raak = new Set(); let spelers = false, hier = false, alles = false;
+    for (const [pad, w] of l) { const d = pad.split('/').filter(Boolean); S.boom = zetPad(S.boom, d, w) || {}; if (!d.length) alles = true; else if (d[0] === 'tegels') d[1] ? raak.add(d[1].replace('_', ',')) : alles = true; else if (d[0] === 'spelers') spelers = true; else if (d[0] === 'hier') hier = true; }
+    if (alles || raak.size) { const oud = S.docs; S.docs = new Map(Object.entries(S.boom.tegels || {}).filter(([k]) => /^-?\d{1,4}_-?\d{1,4}$/.test(k)).map(([k, d]) => [k.replace('_', ','), d])); if (alles) for (const k of new Set([...oud.keys(), ...S.docs.keys()])) if (JSON.stringify(oud.get(k)) !== JSON.stringify(S.docs.get(k))) raak.add(k); }
+    opNieuws(raak, spelers || alles, hier || alles); };
+  S.verwerk = verwerk;
+  const open = () => { bron?.close(); gezien = Date.now(); bron = new EventSource(adres(S.code));
+    const hoor = f => e => { gezien = Date.now(); if (S.dicht) return; try { f(JSON.parse(e.data)); } catch (x) { console.warn(x); } };
+    bron.addEventListener('put', hoor(({ path, data }) => { zetVerbinding(S, true); verwerk([[path, data]]); }));
+    bron.addEventListener('patch', hoor(({ path, data }) => verwerk(Object.entries(data).map(([k, w]) => [path + '/' + k, w]))));
+    bron.addEventListener('keep-alive', () => { gezien = Date.now(); zetVerbinding(S, true); });
+    bron.onerror = () => zetVerbinding(S, false); };
+  open();
+  const t = setInterval(() => { if (!document.hidden && (bron.readyState === 2 || Date.now() - gezien > 80000)) open(); }, 5000);
+  const terug = () => { if (!document.hidden && (bron.readyState === 2 || Date.now() - gezien > 45000)) open(); }; document.addEventListener('visibilitychange', terug); addEventListener('online', terug);
+  S.stop.push(() => { bron.close(); clearInterval(t); document.removeEventListener('visibilitychange', terug); removeEventListener('online', terug); });
+}
+function zetVerbinding(S, aan) { if (S.aan === aan) return; S.aan = aan; if (samen === S) toonSpelers(); }
 
 // ---------- van opslag naar tegel
 function basisTegels() { // de startwereld, met rivieren die op elkaar aansluiten
@@ -29,7 +64,7 @@ const riviersOp = (S, k) => S.basis.get(k)?.rl || (Array.isArray(S.docs.get(k)?.
 function gewenst(S, k) {
   const type = soortOp(S, k); if (!type) return null; const d = S.docs.get(k) || {}, s = delen(type), H = [];
   S.basis.get(k)?.g?.forEach((id, p) => H.push([id, p, 1, {}, null]));
-  for (const [p, g] of Object.entries(d.H && typeof d.H === 'object' ? d.H : {})) if (HOEK[p] && Array.isArray(g) && Object.hasOwn(era.recepten, g[0]) && !H.some(h => h[1] === +p)) H.push([g[0], +p, g[1] ? 1 : 0, g[3] || {}, String(g[2])]);
+  for (const [x, g] of Object.entries(d.H && typeof d.H === 'object' ? d.H : {})) { const p = +x.slice(1); if (HOEK[p] && g && Object.hasOwn(era.recepten, g.b) && !H.some(h => h[1] === p)) H.push([g.b, p, g.af ? 1 : 0, g.in || {}, String(g.v)]); }
   return { type, rot: Math.floor(getal(d.d, 0, 5)), van: d.v ? String(d.v) : null, S: s.includes(d.S) ? d.S : null, P: projectOp(S, k), H,
     r: s.includes('rivier') ? DIRS.map((_, i) => i).filter(i => { const b = naast(k, i), h = soortOp(S, b); return h && delen(h).includes('rivier') && (riviersOp(S, k).includes(i) || riviersOp(S, b).includes((i + 3) % 6)); }).slice(0, 3) : null };
 }
@@ -65,114 +100,116 @@ function verzoen(veranderde, stil) {
 }
 
 // ---------- van tegel naar opslag
-// Schrijft per tegel een voor een. Zolang dat loopt laat verzoen() die tegels met rust.
-function inRij(ks, werk) {
-  const S = samen; for (const k of ks) S.bezig.set(k, (S.bezig.get(k) || 0) + 1);
-  const p = S.rij = S.rij.then(async () => { if (S.klaar) return; try { return await werk(S); } catch (e) { if (e?.code !== 'unavailable') throw e; await wacht(400 + Math.random() * 600); return await werk(S); } }).catch(e => { mislukt(S, e); return false; });
-  p.then(() => setTimeout(() => { const los = ks.filter(k => { const n = S.bezig.get(k) - 1; n ? S.bezig.set(k, n) : S.bezig.delete(k); return !n; }); if (samen === S) verzoen(los, true); }, 700));
+// Zetten gaan een voor een, in volgorde. Zonder verbinding wachten ze. Tot die tijd laat verzoen() die tegels met rust.
+function bewaarZet(ks, maak) {
+  const S = samen; for (const k of ks) S.bezig.set(k, (S.bezig.get(k) || 0) + 1); S.wachtend++;
+  const p = S.rij = S.rij.then(async () => {
+    const velden = { ...maak(), ['spelers/' + S.id]: S.mij() }; if (velden.stop) return null;
+    for (let i = 0; ; i++) try { const goed = await stuur(S.code, '', 'PATCH', velden); if (goed) { S.verwerk(Object.entries(velden)); } return goed; } catch { zetVerbinding(S, false); if (S.dicht && i > 2) return false; await wacht(Math.min(8000, 700 * 2 ** i)); }
+  });
+  p.then(goed => { S.wachtend--; if (goed) zetVerbinding(S, true); setTimeout(() => { const los = ks.filter(k => { const n = S.bezig.get(k) - 1; n ? S.bezig.set(k, n) : S.bezig.delete(k); return !n; }); if (samen === S) verzoen(los, true); }, 700); });
   return p;
 }
-function mislukt(S, e) {
-  if (samen !== S) return; const code = e?.code;
-  if (code === 'invalid_argument') { S.kijker = true; toonMissie(); melding('Je kijkt mee, maar mag hier nog niet bouwen'); }
-  else if (code === 'quota_exceeded') melding('De gezamenlijke wereld zit vol');
-  else if (['revoked', 'not_granted', 'capability_disabled', 'capability_removed'].includes(code)) verbroken(S);
-  else melding('Bewaren lukte niet. Probeer het zo nog eens.');
-}
-function verbroken(S) { if (S.klaar) return; S.kijker = S.los = true; if (samen === S) { toonMissie(); melding('De verbinding is weg. Open het spel opnieuw om verder te bouwen.'); } }
-const tegelDoc = (S, k) => S.db.doc(SAMENPAD + 'tegels/' + docId(k));
-async function vul(S, k, velden) { if (S.docs.has(k) || S.bestaat.has(k)) await tegelDoc(S, k).update(velden); else await tegelDoc(S, k).set(velden); S.bestaat.add(k); }
-function telMij(per, teken, soort = 'plus') { const S = samen; for (const s in per) S.mij[soort][s] = Math.max(0, (S.mij[soort][s] || 0) + teken * per[s]); bewaarMij(); }
-function bewaarMij() {
-  const S = samen; S.mijVies = true; if (S.mijLoopt) return; S.mijLoopt = true;
-  (async () => { while (S.mijVies && !S.kijker) { await wacht(400); S.mijVies = false; await S.db.doc(SAMENPAD + 'spelers/' + S.plek).set(JSON.parse(JSON.stringify(S.mij))); } })().catch(e => mislukt(S, e)).finally(() => { S.mijLoopt = false; });
+const tegelPad = k => 'tegels/' + docId(k);
+function telMij(per, teken, soort = 'plus') { const m = samen.ik[soort]; for (const s in per) m[s] = Math.max(0, (m[s] || 0) + teken * per[s]); }
+const gebouwDoc = (t, p) => { const g = t?.gebs.find(g => g.p === p); return g ? { b: g.id, af: g.af ? 1 : 0, v: g.van, in: { ...g.in } } : null; };
+// Een tegel leggen, met de punten en supertegels erbij. Was iemand anders net eerder, dan krijg je je tegel terug.
+function samenLeg(t, actie) {
+  const S = samen; t.van = S.id; S.ik.n++; telMij(actie.punten, 1);
+  const doc = { t: actie.type, d: t.rot, v: S.id }, r = is(t, 'rivier') ? t.rl.filter(d => is(buur(t, d), 'rivier')) : []; if (r.length) doc.r = r;
+  const velden = {}, supers = actie.supers.map(k => [k, tegels.get(k).super]); for (const [k, s] of supers) if (k === t.k) doc.S = s; else velden[tegelPad(k) + '/S'] = s; velden[tegelPad(t.k)] = doc;
+  bewaarZet([t.k, ...actie.supers], () => velden).then(goed => {
+    actie.gelegd = goed; if (goed || samen !== S || actie.weg) return;
+    const i = stapel.indexOf(actie); if (i >= 0) stapel.splice(i, 1); stapel.push(actie); ongedaan(true); melding('Hier was net iemand anders eerder. Je krijgt je tegel terug.');
+  });
   toonSpelers();
 }
-// Een tegel leggen: eerst de plek opeisen. Was iemand anders net eerder, dan krijg je je tegel terug.
-function samenLeg(t, actie) {
-  t.van = samen.id; samen.mij.n++; telMij(actie.punten, 1);
-  const doc = { t: actie.type, d: t.rot, v: samen.id, ...(is(t, 'rivier') ? { r: t.rl.filter(d => is(buur(t, d), 'rivier')) } : {}) };
-  const S = samen; inRij([t.k], async S => {
-    const ref = tegelDoc(S, t.k), slot = await ref.acquire({ holder: S.plek, ttlMs: 8000 }); if (!slot.acquired) return 'bezet';
-    const er = await ref.get(); if (er.exists && er.data().t) return er.data().v === S.id && er.data().t === doc.t ? 'ja' : 'bezet'; await ref.set(doc); S.bestaat.add(t.k); return 'ja';
-  }).then(uit => {
-    if (samen !== S) return; actie.gelegd = uit === 'ja';
-    if (actie.gelegd) { if (!actie.weg) for (const k of actie.supers) inRij([k], S => vul(S, k, { S: tegels.get(k)?.super || null })); return; }
-    if (actie.weg) return; const i = stapel.indexOf(actie); if (i >= 0) stapel.push(...stapel.splice(i, 1)); else stapel.push(actie);
-    ongedaan(true); if (uit === 'bezet') melding('Iemand anders was hier net eerder. Je krijgt je tegel terug.');
-  });
-}
 function samenTerug(s) { // een zet teruggenomen
-  s.weg = true; const S = samen;
-  if (s.soort === 'tegel') { S.mij.n = Math.max(0, S.mij.n - 1); telMij(s.punten, -1); inRij([s.k], async S => { if (s.gelegd) { await tegelDoc(S, s.k).delete(); S.bestaat.delete(s.k); S.docs.delete(s.k); } }); for (const k of s.supers) if (k !== s.k) inRij([k], async S => { if (s.gelegd) await vul(S, k, { S: null }); }); }
-  else if (s.soort === 'project') { telMij({ [s.wat]: s.kost }, -1, 'min'); inRij(s.ks, async S => { for (const k of s.ks) await vul(S, k, { P: null }); }); }
+  const S = samen; s.weg = true;
+  if (s.soort === 'tegel') { S.ik.n = Math.max(0, S.ik.n - 1); telMij(s.punten, -1); bewaarZet([s.k, ...s.supers], () => s.gelegd ? { [tegelPad(s.k)]: null, ...Object.fromEntries(s.supers.filter(k => k !== s.k).map(k => [tegelPad(k) + '/S', null])) } : {}); }
+  else if (s.soort === 'project') { telMij({ [s.wat]: s.kost }, -1, 'min'); bewaarZet(s.ks, () => Object.fromEntries(s.ks.map(k => [tegelPad(k) + '/P', null]))); }
   else if (tegels.has(s.k)) samenGeb(tegels.get(s.k), s.g.p);
+  toonSpelers();
 }
 const magTerug = s => s.soort !== 'tegel' || !buren(tegels.get(s.k) || { q: s.q, r: s.r }).some(b => b?.van && b.van !== samen.id && !s.buren.includes(b.k));
-function samenProject(drie, soort, n, kost) { telMij({ [soort]: kost }, 1, 'min'); const l = drie.map(([t, v]) => [t.k, [soort, v % 6, n]]); inRij(l.map(x => x[0]), async S => { for (const [k, P] of l) await vul(S, k, { P }); }); }
-function samenGeb(t, p) { const g = t.gebs.find(g => g.p === p); if (g && g.van !== samen.id) return; const v = g ? [g.id, g.af ? 1 : 0, g.van, { ...g.in }] : 0; inRij([t.k], S => vul(S, t.k, { H: { [p]: v } })); }
+function samenProject(drie, soort, n, kost) {
+  const S = samen; telMij({ [soort]: kost }, 1, 'min');
+  bewaarZet(drie.map(([t]) => t.k), () => Object.fromEntries(drie.map(([t, v]) => [tegelPad(t.k) + '/P', [soort, v % 6, n]]))).then(goed => { if (goed === false && samen === S) melding('Het project kon niet worden bewaard'); });
+}
+function samenGeb(t, p) { const g = t.gebs.find(g => g.p === p); if (g && g.van !== samen.id) return; const doc = gebouwDoc(t, p); bewaarZet([t.k], () => ({ [tegelPad(t.k) + '/H/p' + p]: doc })); }
 
 // ---------- de pot, de spelers en wie er nu is
+const heel = (v, max = 1e6) => Math.floor(getal(v, 0, max));
 function toonPot() {
-  const S = samen; if (!S) return; const alle = [...S.spelers].filter(([id]) => id !== S.plek).map(([, d]) => d).concat(S.mij);
-  for (const s of TYPES) punten[s] = Math.max(0, alle.reduce((a, d) => a + Math.floor(getal(d?.plus?.[s], 0, 1e6)) - Math.floor(getal(d?.min?.[s], 0, 1e6)), 0));
+  const S = samen; if (!S) return; const alle = Object.entries(S.boom.spelers || {}).filter(([id]) => id !== S.id).map(([, d]) => d).concat(S.ik);
+  for (const s of TYPES) punten[s] = Math.max(0, alle.reduce((a, d) => a + heel(d?.plus?.[s]) - heel(d?.min?.[s]), 0));
   toonProject(); if (modus === 'project') toonKansen(); toonSpelers();
 }
 function toonSpelers() {
   const S = samen; $('medespelers').hidden = $('menu-samen').hidden = !S; if (!S) return;
-  const punt1 = (kleur, tekst, extra) => { const li = document.createElement('li'), i = document.createElement('i'), b = document.createElement('span'); i.style.background = '#' + kleur.toString(16).padStart(6, '0'); b.textContent = tekst; li.append(i, b); if (extra) { const s = document.createElement('small'); s.textContent = extra; li.append(s); } return li; };
-  const hier = new Map(S.hier.map(h => [h.id, h]));
-  $('medespelers').replaceChildren(...(S.kijker ? [punt1(0xb9d6bf, 'Je kijkt mee')] : []), ...[...hier.values()].slice(0, 4).map(h => punt1(kleurVan(h.id), h.naam)), ...(hier.size > 4 ? [punt1(0xb9d6bf, `en ${hier.size - 4} anderen`)] : []));
-  const per = new Map(); for (const [id, d] of [...S.spelers].filter(([id]) => id !== S.plek).concat([[S.plek, S.mij]])) { const wie = String(d?.wie ?? id), p = per.get(wie) || { naam: netteNaam(d?.naam), n: 0, s: 0 }; p.n += Math.floor(getal(d?.n, 0, 1e6)); p.s += TYPES.reduce((a, s) => a + Math.floor(getal(d?.plus?.[s], 0, 1e6)), 0); if (id === S.plek) p.naam = S.mij.naam; per.set(wie, p); }
-  $('samen-lijst').replaceChildren(...[...per].filter(([w, p]) => p.n || w === S.id).sort((a, b) => b[1].n - a[1].n).map(([w, p]) => punt1(kleurVan(w), p.naam + (w === S.id ? ' (jij)' : ''), `${p.n} ${p.n === 1 ? 'tegel' : 'tegels'}, ${p.s} punten`)));
+  const regel = (kleur, tekst, extra) => { const li = document.createElement('li'), i = document.createElement('i'), b = document.createElement('span'); i.style.background = '#' + kleur.toString(16).padStart(6, '0'); b.textContent = tekst; li.append(i, b); if (extra) { const s = document.createElement('small'); s.textContent = extra; li.append(s); } return li; };
+  $('medespelers').replaceChildren(...(!S.aan ? [regel(0xffd65c, S.wachtend ? 'Wacht op verbinding' : 'Even geen verbinding')] : []), ...S.hier.slice(0, 4).map(h => regel(kleurVan(h.id), h.naam)), ...(S.hier.length > 4 ? [regel(0xb9d6bf, `en ${S.hier.length - 4} anderen`)] : []));
+  const l = Object.entries(S.boom.spelers || {}).filter(([id]) => id !== S.id).concat([[S.id, S.ik]]).map(([id, d]) => [id, netteNaam(d?.naam), heel(d?.n), TYPES.reduce((a, s) => a + heel(d?.plus?.[s]), 0)]);
+  $('samen-lijst').replaceChildren(...l.filter(([id, , n]) => n || id === S.id).sort((a, b) => b[2] - a[2]).map(([id, naam, n, p]) => regel(kleurVan(id), naam + (id === S.id ? ' (jij)' : ''), `${n} ${n === 1 ? 'tegel' : 'tegels'}, ${p} punten`)));
 }
-function samenPlek() { // laat anderen zien waar je een tegel past
-  const S = samen; if (!S?.room) return; const plek = proefT ? [proefT.t.q, proefT.t.r] : null, s = String(plek); if (s === S.plekWas) return; S.plekWas = s;
-  S.room.presence({ samen: { id: S.id, naam: S.mij.naam, plek } }).catch(() => { });
+// Laat anderen zien dat je er bent en waar je een tegel past. Wie 80 seconden niets laat horen, telt niet meer mee.
+function samenPlek(ook) {
+  const S = samen; if (!S || document.hidden) return; const plek = proefT ? [proefT.t.q, proefT.t.r] : null, s = String(plek); if (s === S.plekWas && !ook) return; S.plekWas = s; clearTimeout(S.plekT);
+  S.plekT = setTimeout(() => { if (samen === S) stuur(S.code, '/hier/' + S.id, 'PUT', { naam: S.ik.naam, ts: { '.sv': 'timestamp' }, ...(plek ? { q: plek[0], r: plek[1] } : {}) }).catch(() => { }); }, ook ? 0 : 250);
 }
-function toonHier(S, peers) {
-  S.hier = peers.filter(p => !p.sameTab && p.kind !== 'agent' && p.presence?.samen).map(p => { const h = p.presence.samen; return { id: String(h.id), peer: p.peer, naam: netteNaam(h.naam), plek: Array.isArray(h.plek) && h.plek.length === 2 && h.plek.every(Number.isInteger) ? h.plek : null }; }).filter(h => h.id !== S.id);
-  if (samen !== S) return; const nodig = new Map(S.hier.filter(h => h.plek).map(h => [h.peer, h]));
+function ikBenWeg(S) { clearTimeout(S.plekT); stuur(S.code, '/hier/' + S.id, 'DELETE', undefined, { keepalive: true }).catch(() => { }); }
+function toonHier() {
+  const S = samen; if (!S) return; const alle = S.boom.hier || {}, nu = Date.now(); if (alle[S.id]?.ts && alle[S.id].ts !== S.mijnTs) { S.mijnTs = alle[S.id].ts; S.scheef = S.mijnTs - nu; }
+  S.hier = Object.entries(alle).filter(([id, h]) => id !== S.id && h?.ts && nu + S.scheef - h.ts < 80000).map(([id, h]) => ({ id, naam: netteNaam(h.naam), plek: Number.isInteger(h.q) && Number.isInteger(h.r) ? [h.q, h.r] : null }));
+  const nodig = new Map(S.hier.filter(h => h.plek).map(h => [h.id, h]));
   for (const [k, m] of S.ringen) if (!nodig.has(k)) { scene.remove(m); m.material.dispose(); S.ringen.delete(k); }
-  for (const [k, h] of nodig) { let m = S.ringen.get(k); if (!m) { m = new THREE.Mesh(spook.geometry, new THREE.MeshBasicMaterial({ transparent: true, opacity: .55, depthWrite: false, color: kleurVan(h.id) })); scene.add(m); S.ringen.set(k, m); } const [x, z] = midden(...h.plek); m.position.set(x, .02, z); }
+  for (const [k, h] of nodig) { let m = S.ringen.get(k); if (!m) { m = new THREE.Mesh(spook.geometry, new THREE.MeshBasicMaterial({ transparent: true, opacity: .55, depthWrite: false, color: kleurVan(k) })); scene.add(m); S.ringen.set(k, m); } const [x, z] = midden(...h.plek); m.position.set(x, .02, z); }
   toonSpelers();
 }
 
 // ---------- erin en eruit
-function toonSamen() { document.querySelectorAll('dialog[open]').forEach(d => d.close()); $('i-naam').value = lokaal(OPSLAG + '-naam') || ''; $('samen-stand').textContent = ''; $('b-samen').disabled = false; $('d-samen').showModal(); }
-let samenPoging = 0;
-async function startSamen(zelfde) {
-  const zeg = s => { $('samen-stand').textContent = s; }, naam = $('i-naam').value.trim() || (zelfde && lokaal(OPSLAG + '-naam')) || '';
+let samenPoging = 0, samenCode = null;
+function toonSamen(code) {
+  samenPoging++; samenCode = code || codeUit(location.hash) || lokaal(OPSLAG + '-code') || null; document.querySelectorAll('dialog[open]').forEach(d => d.close());
+  $('i-naam').value = lokaal(OPSLAG + '-naam') || ''; $('i-link').value = ''; samenKnoppen(false); samenVorm(!!samenCode); $('d-samen').showModal();
+}
+function samenVorm(bekend) { $('samen-stand').textContent = ''; $('samen-bekend').hidden = !bekend; $('samen-nieuw').hidden = bekend; }
+const samenKnoppen = uit => document.querySelectorAll('#d-samen button').forEach(b => { b.disabled = uit && b.dataset.doe !== 'start'; });
+async function startSamen(hoe) { // hoe: 'verder', 'link' of 'nieuw'
+  const zeg = s => { $('samen-stand').textContent = s; }, naam = $('i-naam').value.trim();
   if (!naam) { zeg('Vul eerst een naam in, dan weten de anderen wie er bouwt.'); $('i-naam').focus(); return; }
-  const poging = ++samenPoging, weg = () => poging !== samenPoging, nietGelukt = s => { zeg(s); $('b-samen').disabled = false; };
-  try { localStorage.setItem(OPSLAG + '-naam', netteNaam(naam)); } catch { }
-  $('b-samen').disabled = true; zeg('Verbinden...');
-  const pak = async (n, ms) => { try { return await Promise.race([window.claude?.use?.(n) ?? null, wacht(ms)]); } catch { return null; } };
-  const [db, user] = await Promise.all([pak('db', 20000), pak('user', 8000)]); if (weg()) return;
-  if (!db) { nietGelukt('Samen bouwen lukt hier niet. Open het spel via de link op claude.ai of in de Claude-app, en log in.'); return; }
-  const id = await user?.id?.() || 'gast-' + lokaal(OPSLAG + '-ik', () => Math.random().toString(36).slice(2, 12)), mag = await user?.can?.('data.write') ?? null; if (weg()) return;
-  const S = { db, id, plek: `${id}~${lokaal(OPSLAG + '-toestel', () => Math.random().toString(36).slice(2, 8))}`, kijker: mag === false, basis: basisTegels(), docs: new Map(), spelers: new Map(), bezig: new Map(), bestaat: new Set(), rij: Promise.resolve(), hier: [], ringen: new Map(), stop: [], mij: null, room: null, plekWas: null };
-  const klaar = { tegels: false, spelers: false }; let traag = setTimeout(() => { if (!weg()) zeg('Het duurt wat langer dan normaal. Even geduld...'); }, 10000);
-  const fout = e => { clearTimeout(traag); if (samen === S) verbroken(S); else if (!weg()) { S.stop.forEach(f => f()); nietGelukt('De gezamenlijke wereld is nu niet bereikbaar. Probeer het later nog eens.'); } };
-  const binnen = () => { if (samen === S || !klaar.tegels || !klaar.spelers) return; clearTimeout(traag); if (weg()) { S.stop.forEach(f => f()); return; } gaSamen(S, netteNaam(naam)); };
-  S.stop.push(() => clearTimeout(traag), db.collection(SAMENPAD + 'tegels').onSnapshot(snap => {
-    const oud = S.docs; S.docs = new Map(snap.docs.filter(d => /^-?\d{1,5}_-?\d{1,5}$/.test(d.id)).map(d => [d.id.replace('_', ','), d.data() || {}]));
-    if (samen === S) verzoen([...new Set([...oud.keys(), ...S.docs.keys()])].filter(k => oud.get(k) !== S.docs.get(k))); else { klaar.tegels ||= !snap.metadata.fromCache; setTimeout(binnen); }
-  }, fout), db.collection(SAMENPAD + 'spelers').onSnapshot(snap => {
-    S.spelers = new Map(snap.docs.map(d => [d.id, d.data() || {}])); if (samen === S) toonPot(); else { klaar.spelers ||= !snap.metadata.fromCache; setTimeout(binnen); }
-  }, fout));
+  const code = hoe === 'nieuw' ? willekeurig(20) : hoe === 'link' ? codeUit($('i-link').value) : samenCode; if (!code) { zeg('Deze link klopt niet. Plak de hele link die je hebt gekregen.'); return; }
+  const poging = ++samenPoging, weg = () => poging !== samenPoging; try { localStorage.setItem(OPSLAG + '-naam', netteNaam(naam)); } catch { }
+  samenKnoppen(true); zeg('Verbinden...'); const mis = s => { if (!weg()) { samenPoging++; samenKnoppen(false); zeg(s); } S?.stop.forEach(f => f()); }; let S = null;
+  try {
+    if (hoe === 'nieuw' && !await stuur(code, '/start', 'PUT', { '.sv': 'timestamp' })) { mis('Een nieuwe wereld maken lukte niet. Probeer het later nog eens.'); return; }
+    const r = await fetch(adres(code, '/start'), { signal: AbortSignal.timeout?.(15000) }), begin = r.ok ? await r.json() : null; if (weg()) return;
+    if (!r.ok && r.status !== 401) throw new Error('opslag ' + r.status); if (!begin) { mis('Deze wereld bestaat niet. Controleer of je de hele link hebt.'); return; }
+  } catch { mis('De gezamenlijke wereld is nu niet bereikbaar. Heb je internet?'); return; }
+  S = { code, id: lokaal(OPSLAG + '-ik', () => willekeurig(10)), basis: basisTegels(), boom: {}, docs: new Map(), bezig: new Map(), rij: Promise.resolve(), wachtend: 0, hier: [], ringen: new Map(), stop: [], ik: null, aan: true, scheef: 0, plekWas: 'x', dicht: false };
+  S.mij = () => JSON.parse(JSON.stringify(S.ik)); const laat = setTimeout(() => mis('De gezamenlijke wereld is nu niet bereikbaar. Probeer het later nog eens.'), 20000);
+  S.stop.push(() => { clearTimeout(laat); S.dicht = true; });
+  luister(S, (raak, spelers, hier) => { if (samen === S) { if (raak.size) verzoen(raak); if (spelers) toonPot(); if (hier) toonHier(); return; } clearTimeout(laat); if (weg()) S.stop.forEach(f => f()); else if (!S.binnen) { S.binnen = true; gaSamen(S, netteNaam(naam)); } });
 }
 function gaSamen(S, naam) {
-  const oud = S.spelers.get(S.plek), getallen = o => Object.fromEntries(TYPES.map(s => [s, Math.floor(getal(o?.[s], 0, 1e6))])), d = lees(OPSLAG + '-samen');
-  S.mij = { wie: S.id, naam, n: Math.floor(getal(oud?.n, 0, 1e6)), plus: getallen(oud?.plus), min: getallen(oud?.min) };
-  schrijf(); // de eigen wereld veilig wegleggen
-  const ks = new Set([...S.basis.keys(), ...S.docs.keys()]), l = [...ks].map(k => [k, gewenst(S, k)]).filter(x => x[1]);
+  const oud = S.boom.spelers?.[S.id], getallen = o => Object.fromEntries(TYPES.map(s => [s, heel(o?.[s])]));
+  S.ik = { naam, n: heel(oud?.n), plus: getallen(oud?.plus), min: getallen(oud?.min) };
+  schrijf(); // de wereld waar je was veilig wegleggen
+  const d = lees(samenSleutel(S.code)), ks = new Set([...S.basis.keys(), ...S.docs.keys()]), l = [...ks].map(k => [k, gewenst(S, k)]).filter(x => x[1]);
+  try { localStorage.setItem(OPSLAG + '-code', S.code); } catch { }
   wissel(null, { v: 1, voorraad: d?.voorraad || era.voorraad, hand: d?.hand || [], gevonden: d?.gevonden || [], punten: {}, tegels: l.map(([k, w]) => [...k.split(',').map(Number), delen(w.type)[0], alsBewaard(w)]) }, S);
-  verzoen(ks, true); toonPot(); if (oud?.naam !== naam && !S.kijker) bewaarMij();
-  melding(S.kijker ? 'Je kijkt mee in de gezamenlijke wereld' : 'Welkom in de gezamenlijke wereld');
-  Promise.resolve(window.claude.use('room')).then(room => { if (!room || S.klaar) return; S.room = room; S.stop.push(room.onPeers(c => toonHier(S, c.peers), () => toonHier(S, []))); samenPlek(); }).catch(() => { });
+  verzoen(ks, true); toonPot(); toonHier(); if (oud?.naam !== naam) bewaarZet([], () => ({}));
+  const hartslag = setInterval(() => { samenPlek(true); toonHier(); }, 30000), wegOfTerug = () => document.hidden ? ikBenWeg(S) : samenPlek(true), weg = () => ikBenWeg(S); document.addEventListener('visibilitychange', wegOfTerug); addEventListener('pagehide', weg);
+  S.stop.push(() => { clearInterval(hartslag); document.removeEventListener('visibilitychange', wegOfTerug); removeEventListener('pagehide', weg); }); samenPlek(true);
+  melding(S.docs.size ? 'Welkom in de gezamenlijke wereld' : 'De gezamenlijke wereld is klaar. Nodig anderen uit via het menu.');
 }
+const samenSleutel = code => `${OPSLAG}-samen-${code.slice(0, 8)}`;
 function stopSamen() {
-  samenPoging++; const S = samen; if (!S) return; S.rij.then(() => { S.klaar = true; });
-  S.stop.forEach(f => f()); S.ringen.forEach(m => scene.remove(m)); S.room?.presence({ samen: null }).catch(() => { }); samen = null; toonSpelers();
+  samenPoging++; const S = samen; if (!S) return; samen = null; S.stop.forEach(f => f()); S.ringen.forEach(m => { scene.remove(m); m.material.dispose(); }); ikBenWeg(S); toonSpelers();
 }
+async function nodigUit() {
+  const link = samenLink(samen.code), zeg = s => { $('samen-link').textContent = s; };
+  if (navigator.share) try { await navigator.share({ title: 'Stille hoek', text: 'Bouw mee aan onze wereld in Stille hoek:', url: link }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(link); zeg('Link gekopieerd. Plak hem in een berichtje.'); } catch { zeg('Kopieer deze link: ' + link); }
+}
+addEventListener('hashchange', () => { const c = codeUit(location.hash); if (c && kan() && c !== samen?.code) toonSamen(c); });

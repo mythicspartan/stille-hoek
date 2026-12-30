@@ -77,19 +77,26 @@
   <ol id="hoofdstukken"></ol></dialog>
 <dialog id="d-hoofdstuk"><p id="hs-nr"></p><h2 id="hs-titel" tabindex="-1" autofocus></h2><p id="hs-tekst"></p><ul id="hs-doelen"></ul><div id="hs-knoppen"></div></dialog>
 <dialog id="d-samen"><h2 tabindex="-1" autofocus>Samen bouwen</h2>
-  <p>Er is één gezamenlijke wereld. Iedereen krijgt zijn eigen tegels en materialen. De punten gaan in één pot, waar je samen projecten van koopt. Je eigen wereld blijft gewoon bestaan.</p>
+  <p>Iedereen krijgt zijn eigen tegels en materialen. De punten gaan in één pot, waar je samen projecten van koopt. Je eigen wereld blijft gewoon bestaan.</p>
   <label for="i-naam">Jouw naam in het spel</label>
   <input id="i-naam" type="text" maxlength="20" autocomplete="off">
-  <p class="klein">Iedereen in de gezamenlijke wereld ziet deze naam en wat je bouwt.</p>
-  <button type="button" class="dicht2 hoofd2" id="b-samen" data-doe="samenin">Meedoen</button>
-  <button type="button" class="dicht2" data-doe="start">Terug</button>
-  <p id="samen-stand" role="status"></p></dialog>
+  <p class="klein">Een roepnaam is genoeg. Iedereen met de link ziet hem.</p>
+  <div id="samen-bekend"><button type="button" class="dicht2 hoofd2" data-doe="samenin:verder">Meedoen</button>
+    <button type="button" class="dicht2" data-doe="samenanders">Een andere wereld</button></div>
+  <div id="samen-nieuw"><button type="button" class="dicht2 hoofd2" data-doe="samenin:nieuw">Nieuwe gezamenlijke wereld</button>
+    <label for="i-link">Of plak de link die je hebt gekregen</label>
+    <input id="i-link" type="text" autocomplete="off" spellcheck="false">
+    <button type="button" class="dicht2" data-doe="samenin:link">Meedoen met deze link</button></div>
+  <p id="samen-stand" role="status"></p>
+  <button type="button" class="dicht2" data-doe="start">Terug</button></dialog>
 <dialog id="d-boek"><h2 tabindex="-1" autofocus>Ontdekkingen</h2><p id="boek-stand"></p><ul id="boek"></ul><button type="button" class="dicht">Sluiten</button></dialog>
 <dialog id="d-menu"><h2 tabindex="-1" autofocus>Menu</h2>
   <button type="button" class="dicht2" data-doe="start">Beginscherm en hoofdstukken</button>
   <div id="menu-missie" hidden><button type="button" class="dicht2" data-doe="opnieuw">Dit hoofdstuk opnieuw</button></div>
   <div id="menu-samen" hidden><h3>Wie bouwt er mee</h3><ul id="samen-lijst" class="spelers"></ul>
-  <p>De gezamenlijke wereld wordt vanzelf bewaard. Een gekleurde plek op de kaart is waar iemand anders net een tegel past. Weghalen en terugnemen kan alleen met wat je zelf hebt gelegd.</p></div>
+  <button type="button" class="dicht2 hoofd2" data-doe="nodig">Nodig iemand uit</button><p id="samen-link" role="status"></p>
+  <p>Wie de link heeft, bouwt mee, dus stuur hem alleen naar mensen die je vertrouwt. Bewaar hem zelf ook: zonder de link kom je op een ander toestel niet in deze wereld.</p>
+  <p>Een gekleurde plek op de kaart is waar iemand anders net een tegel past. Weghalen kan alleen wat je zelf hebt gelegd.</p></div>
   <div id="menu-wereld">
   <label class="keuze"><input type="checkbox" id="i-zelf" checked> <span>Bewoners kiezen zelf ook bouwplekken</span></label>
   <h3>Je wereld</h3>
@@ -113,6 +120,7 @@
 <script src="js/modellen.js"></script>
 <script src="js/wereld.js"></script>
 <script src="js/bewoners.js"></script>
+<script src="js/instelling.js"></script>
 <script src="js/samen.js"></script>
 <script src="js/spel.js"></script>
 </body>

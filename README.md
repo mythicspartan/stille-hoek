@@ -35,3 +35,15 @@ Bewaard in de browser: `stille-hoek-1` (eindeloos), `stille-hoek-1-missie` (lope
 ## Water
 
 Rivieren, meren en halve meren vormen samen een doorlopend veld (`maakVeld` in `wereld.js`): per punt de afstand tot de oever, uit de watervlakken en stromen van de tegel en zijn buren. Buurtegels rekenen op hun grens dezelfde waarde uit, dus de oever loopt zonder naad door. `oeverland` maakt daar het land met zandrand van; het water zelf is een vlak op `WATERPEIL`.
+
+## Samen bouwen
+
+Meerdere mensen kunnen in dezelfde wereld bouwen. De wereld staat dan in een Firebase Realtime Database.
+
+1. Maak een Firebase-project met een Realtime Database (gratis Spark-abonnement).
+2. Plak de inhoud van `firebase-regels.json` in het tabblad Regels van die database en publiceer ze.
+3. Zet het adres van de database in `js/instelling.js`. Zolang dat leeg is, blijft de knop Samen verborgen.
+
+Het adres is geen geheim. Een wereld is alleen te vinden met de code van 20 tekens in de link (`#samen-...`). Wie de link heeft, kan bouwen en ook weghalen: deel hem dus alleen met mensen die je vertrouwt. De regels weigeren een tegel op een plek die al bezet is.
+
+Verander `era.start` in `js/data.js` niet meer: gezamenlijke werelden beginnen daarmee, en de starttegels staan niet in de database.

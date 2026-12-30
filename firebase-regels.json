@@ -1,0 +1,61 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "werelden": {
+      "$code": {
+        ".read": "$code.matches(/^[a-z0-9]{20}$/)",
+        "start": {
+          ".write": "$code.matches(/^[a-z0-9]{20}$/) && !data.exists()",
+          ".validate": "newData.val() === now"
+        },
+        "tegels": {
+          "$plek": {
+            ".write": "root.child('werelden').child($code).child('start').exists() && (!newData.exists() || !data.child('t').exists() || (data.child('t').val() === newData.child('t').val() && data.child('v').val() === newData.child('v').val()))",
+            ".validate": "$plek.matches(/^-?[0-9]{1,4}_-?[0-9]{1,4}$/)",
+            "t": { ".validate": "newData.isString() && newData.val().length < 30" },
+            "v": { ".validate": "newData.isString() && newData.val().length < 20" },
+            "S": { ".validate": "newData.isString() && newData.val().length < 20" },
+            "d": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() < 6" },
+            "r": { "$i": { ".validate": "$i.length === 1 && newData.isNumber()" } },
+            "P": { "$i": { ".validate": "$i.length === 1 && ((newData.isString() && newData.val().length < 20) || newData.isNumber())" } },
+            "H": {
+              "$p": {
+                ".validate": "$p.matches(/^p[0-5]$/)",
+                "b": { ".validate": "newData.isString() && newData.val().length < 20" },
+                "af": { ".validate": "newData.isNumber()" },
+                "v": { ".validate": "newData.isString() && newData.val().length < 20" },
+                "in": { "$m": { ".validate": "$m.length < 12 && newData.isNumber()" } },
+                "$rest": { ".validate": false }
+              }
+            },
+            "$rest": { ".validate": false }
+          }
+        },
+        "spelers": {
+          "$wie": {
+            ".write": "root.child('werelden').child($code).child('start').exists() && newData.exists()",
+            ".validate": "$wie.matches(/^[a-z0-9]{10}$/)",
+            "naam": { ".validate": "newData.isString() && newData.val().length <= 20" },
+            "n": { ".validate": "newData.isNumber()" },
+            "plus": { "$s": { ".validate": "$s.length < 12 && newData.isNumber()" } },
+            "min": { "$s": { ".validate": "$s.length < 12 && newData.isNumber()" } },
+            "$rest": { ".validate": false }
+          }
+        },
+        "hier": {
+          "$wie": {
+            ".write": "root.child('werelden').child($code).child('start').exists()",
+            ".validate": "$wie.matches(/^[a-z0-9]{10}$/)",
+            "naam": { ".validate": "newData.isString() && newData.val().length <= 20" },
+            "ts": { ".validate": "newData.val() === now" },
+            "q": { ".validate": "newData.isNumber()" },
+            "r": { ".validate": "newData.isNumber()" },
+            "$rest": { ".validate": false }
+          }
+        },
+        "$rest": { ".validate": false }
+      }
+    }
+  }
+}

@@ -193,13 +193,13 @@ function beginMissie(id) { const M = era.missies.find(m => m.id === id); schrijf
 function hervatMissie() { if (missie) { $('d-start').close(); return; } const d = lees(OPSLAG + '-missie'), m = geldigeMissie(d?.missie); if (m) { schrijf(); wissel(m, d); } }
 function toonStart() {
   clearTimeout(hoofdT); const d = missie ? { missie } : lees(OPSLAG + '-missie'), m = geldigeMissie(d?.missie), M = m && era.missies.find(x => x.id === m.id), klaar = era.missies.filter(x => verhaal[x.id]).length;
-  $('b-samenkeus').hidden = !window.claude?.use; // samen bouwen is nog niet af en heeft gedeelde opslag nodig
+  $('b-samenkeus').hidden = !kan();
   $('s-verder').hidden = !m; if (m) $('s-verder').textContent = `Verder met ${M.naam}`; $('s-stand').textContent = `${klaar} van ${era.missies.length} hoofdstukken gehaald`;
   $('hoofdstukken').innerHTML = era.missies.map((x, i) => { const mag = !i || verhaal[era.missies[i - 1].id] || verhaal[x.id];
     return `<li><button type="button" ${mag ? `data-doe="intro:${x.id}"` : 'disabled'}><b>${i + 1}</b><span>${x.naam}<small>${!mag ? 'Haal eerst het vorige hoofdstuk' : verhaal[x.id] ? `Beste: ${verhaal[x.id]} sterren, doel ${x.sterren}` : `${x.sterren} sterren in ${x.tegels} tegels`}</small></span>${verhaal[x.id] ? ic('ja') : ''}</button></li>`; }).join('');
   document.querySelectorAll('dialog[open]').forEach(d => d.close()); $('d-start').showModal(); $('d-start').scrollTop = 0;
 }
-function doe(s) { const [w, id] = s.split(':'); ({ intro: () => toonHoofdstuk('intro', id), begin: () => beginMissie(id), hoofdstukken: toonStart, start: () => { samenPoging++; toonStart(); }, samen: () => samen ? $('d-start').close() : toonSamen(), samenin: () => startSamen(), eindeloos: speelEindeloos, verder: hervatMissie, sluit: () => $('d-hoofdstuk').close(), opnieuw: () => toonHoofdstuk('intro') })[w](); }
+function doe(s) { const [w, id] = s.split(':'); ({ intro: () => toonHoofdstuk('intro', id), begin: () => beginMissie(id), hoofdstukken: toonStart, start: () => { samenPoging++; toonStart(); }, samen: () => samen ? $('d-start').close() : toonSamen(), samenin: () => startSamen(id), samenanders: () => samenVorm(false), nodig: nodigUit, eindeloos: speelEindeloos, verder: hervatMissie, sluit: () => $('d-hoofdstuk').close(), opnieuw: () => toonHoofdstuk('intro') })[w](); }
 
 const receptVoor = s => Object.keys(era.recepten).find(id => { const k = Object.keys(era.recepten[id].kost); return k.length === s.size && k.every(m => s.has(m)); });
 function onthoud(s) { stapel.push(s); if (stapel.length > 60) stapel.shift(); $('b-terug').disabled = false; }
@@ -276,7 +276,6 @@ function legHand(q, r, rot) {
 }
 function tik(x, y) {
   const g = grond(x, y); if (!g) return; const [gx, gz] = g, [q, r] = naarHex(gx, gz), k = sleutel(q, r), t = tegels.get(k);
-  if (samen?.kijker) { melding(samen.los ? 'De verbinding is weg. Open het spel opnieuw.' : 'Je kijkt mee. De eigenaar kan je bij het delen Bewerker maken.'); return; }
   if (modus === 'natuur') { if (missie && !missie.over) { toonHoofdstuk(missie.klaar ? 'einde' : 'op'); return; } if (open.has(k)) proefT?.t.k === k ? leg() : zetProef(q, r); else if (proefT) wisProef(); else melding(t ? 'Leg je tegel op een open plek aan de rand' : 'Leg hem tegen je wereld aan'); return; }
   if (modus === 'project') { bouwProject(gx, gz); return; }
   if (!t) return;
@@ -368,7 +367,7 @@ function maakBeelden() {
 const OPSLAG = 'stille-hoek-1'; let vuil = false;
 function veranderd() { if (!laden && !proef) vuil = true; }
 const allesBewaren = () => ({ ...bewaar(), klok: af(klok), stand, geluid: geluid.aan, zelf: $('i-zelf').checked, verhaal, ...(missie ? { missie } : {}), ...(samen ? { samen: 1, tegels: [], punten: {} } : {}) });
-function schrijf() { vuil = false; try { localStorage.setItem(OPSLAG + (samen ? '-samen' : missie ? '-missie' : ''), JSON.stringify(allesBewaren())); localStorage.setItem(OPSLAG + '-verhaal', JSON.stringify(verhaal)); } catch { } }
+function schrijf() { vuil = false; try { localStorage.setItem(samen ? samenSleutel(samen.code) : OPSLAG + (missie ? '-missie' : ''), JSON.stringify(allesBewaren())); localStorage.setItem(OPSLAG + '-verhaal', JSON.stringify(verhaal)); } catch { } }
 function voegVerhaalToe(v) { if (v && typeof v === 'object') for (const m of era.missies) if (v[m.id]) verhaal[m.id] = Math.max(verhaal[m.id] || 0, Math.floor(getal(v[m.id], 0, 99999))); }
 function opties(d) { voegVerhaalToe(d.verhaal); if (d.stand in TIJDNAAM) stand = d.stand; klok = getal(d.klok ?? .1, 0, .999); if (typeof d.geluid === 'boolean') geluid.aan = d.geluid; if (typeof d.zelf === 'boolean') $('i-zelf').checked = d.zelf; }
 function opnieuw(d) { wisProef(); bewoners.splice(0).forEach(b => b.weg()); vallend.length = stapel.length = 0; $('b-terug').disabled = true; const ok = laad(d); werkBewonersBij(); toonHand(); return ok; }
@@ -442,12 +441,12 @@ function lus(nu) {
 }
 function start(warm) {
   voegVerhaalToe(lees(OPSLAG + '-verhaal')); missie = warm?.v ? geldigeMissie(warm.missie) : null;
-  maakBeelden(); knoppen(); const terugSamen = !!warm?.samen; let d = warm?.v && !terugSamen ? warm : null; if (!d) try { d = JSON.parse(localStorage.getItem(OPSLAG)); } catch { }
+  maakBeelden(); knoppen(); const terugSamen = !!warm?.samen || (kan() && !!codeUit(location.hash)); let d = warm?.v && !warm.samen ? warm : null; if (!d) try { d = JSON.parse(localStorage.getItem(OPSLAG)); } catch { }
   if (d && laad(d)) opties(d); else laad(beginwereld());
   toonTijd(); toonGeluid(); maat(); werkBewonersBij(); toonVoorraad(); toonHand(); addEventListener('resize', maat);
   document.addEventListener('visibilitychange', () => { if (document.hidden) { schrijf(); geluid.ctx?.suspend(); } else if (geluid.aan) geluid.ctx?.resume(); }); addEventListener('pagehide', schrijf);
   requestAnimationFrame(lus); $('laadt').classList.add('klaar'); setTimeout(() => $('laadt').remove(), 800);
-  toonMissie(); if (terugSamen) { toonSamen(); startSamen(true); } else if (!warm?.v) toonStart();
+  toonMissie(); if (terugSamen) toonSamen(); else if (!warm?.v) toonStart();
   hot?.snapshot?.(allesBewaren);
 }
 const hot = window.claude?.hot;
