@@ -199,7 +199,7 @@ function toonStart() {
     return `<li><button type="button" ${mag ? `data-doe="intro:${x.id}"` : 'disabled'}><b>${i + 1}</b><span>${x.naam}<small>${!mag ? 'Haal eerst het vorige hoofdstuk' : verhaal[x.id] ? `Beste: ${verhaal[x.id]} sterren, doel ${x.sterren}` : `${x.sterren} sterren in ${x.tegels} tegels`}</small></span>${verhaal[x.id] ? ic('ja') : ''}</button></li>`; }).join('');
   document.querySelectorAll('dialog[open]').forEach(d => d.close()); $('d-start').showModal(); $('d-start').scrollTop = 0;
 }
-function doe(s) { const [w, id] = s.split(':'); ({ intro: () => toonHoofdstuk('intro', id), begin: () => beginMissie(id), hoofdstukken: toonStart, start: () => { samenPoging++; toonStart(); }, samen: () => samen && !samen.strijd ? $('d-start').close() : toonSamen(null, false), tegen: () => samen?.strijd ? $('d-start').close() : toonSamen(null, true), vrede: wisselStrijd, train: () => train(+id), helft: () => { samen.strijd.helft = !samen.strijd.helft; tekenDoelen(); toonStrijd(); }, herbouw: () => { $('d-strijd').close(); zetBurcht(); }, strijddicht: () => $('d-strijd').close(), rondevraag: vraagRonde, ronde: () => { document.querySelectorAll('dialog[open]').forEach(d => d.close()); nieuweRonde(); }, samenin: () => startSamen(id), samenanders: () => samenVorm(false), nodig: nodigUit, eindeloos: speelEindeloos, verder: hervatMissie, sluit: () => $('d-hoofdstuk').close(), opnieuw: () => toonHoofdstuk('intro') })[w](); }
+function doe(s) { const [w, id] = s.split(':'); ({ intro: () => toonHoofdstuk('intro', id), begin: () => beginMissie(id), hoofdstukken: toonStart, start: () => { samenPoging++; toonStart(); }, samen: () => samen && !samen.strijd ? $('d-start').close() : toonSamen(null, false), tegen: () => samen?.strijd ? $('d-start').close() : toonSamen(null, true), vrede: wisselStrijd, burcht: bouwBurcht, strijdtegel: () => { wisProef(); kiesTegel(null); }, train: () => train(+id), helft: () => { samen.strijd.helft = !samen.strijd.helft; tekenDoelen(); toonStrijd(); }, herbouw: () => { $('d-strijd').close(); zetBurcht(); }, strijddicht: () => $('d-strijd').close(), rondevraag: vraagRonde, ronde: () => { document.querySelectorAll('dialog[open]').forEach(d => d.close()); nieuweRonde(); }, samenin: () => startSamen(id), samenanders: () => samenVorm(false), nodig: nodigUit, eindeloos: speelEindeloos, verder: hervatMissie, sluit: () => $('d-hoofdstuk').close(), opnieuw: () => toonHoofdstuk('intro') })[w](); }
 
 const receptVoor = s => Object.keys(era.recepten).find(id => { const k = Object.keys(era.recepten[id].kost); return k.length === s.size && k.every(m => s.has(m)); });
 function onthoud(s) { stapel.push(s); if (stapel.length > 60) stapel.shift(); $('b-terug').disabled = false; }
@@ -226,11 +226,12 @@ const hup = l => { if (!rustig) l.forEach((t, i) => { t.hup = -i * .12; huppen.a
 // Legt de tegel uit je hand neer en kijkt of er een driehoek of een groep van vijf ontstaat.
 // Een tik zet je tegel eerst op proef neer, met de punten erbij. Daarna bevestigen, draaien of terug.
 let proefT = null;
-function wisProef() { if (!proefT) return; ruim(proefT.t); wisSpeciaal(proefT.t); proefT = null; if (samen) queueMicrotask(samenPlek); $('bevestig').hidden = $('punt').hidden = true; }
+function wisProef() { if (!proefT) return; if (proefT.leger) scene.remove(proefT.leger); ruim(proefT.t); wisSpeciaal(proefT.t); proefT = null; if (samen) queueMicrotask(samenPlek); $('bevestig').hidden = $('punt').hidden = true; }
 function zetProef(q, r, rot) {
-  wisProef(); const t = maakTegel(q, r, hand[0]); if (t.deel) t.rot = rot ?? besteRot(t); verbindRivier(t, true);
+  wisProef(); const t = maakTegel(q, r, hand[0]); if (t.deel) t.rot = rot ?? besteRot(t); verbindRivier(t, true); if (samen?.strijd) t.bezet = !!LEGER[samen.strijd.hand[0]];
   proef = true; kleed(t); proef = false; zetDier(t, null); rokers.delete(t);
   proefT = { t, p: telPunten(t) }; $('punt').innerHTML = `+${proefT.p.som}${missie ? ic('ster') : ''}`; $('punt').className = proefT.p.verbonden > 1 ? 'top' : ''; $('bevestig').hidden = $('punt').hidden = false; $('b-draai').hidden = !t.deel || t.deel === 'rivier'; if (samen) queueMicrotask(samenPlek);
+  if (samen?.strijd) { $('punt').hidden = true; const m = samen.strijd.hand[0]; if (LEGER[m]) { proefT.leger = new THREE.Mesh(landGeos()[m], MAT); proefT.leger.position.set(t.x, .13, t.z); scene.add(proefT.leger); } }
 }
 const draaiProef = () => { if (proefT && !$('b-draai').hidden) { const { q, r, rot } = proefT.t; zetProef(q, r, (rot + 1) % 6); geluid.toon(520, .05, .2); } };
 const leg = () => { if (proefT) { const { q, r, rot } = proefT.t; wisProef(); legHand(q, r, rot); } };
@@ -250,6 +251,7 @@ function bouwProject(x, z) {
   melding(`${naam} gebouwd! Tegels die je aan deze groep legt, leveren dubbele punten op.${extra ? ` En ${extra} extra tegels.` : ''}`); toonHand(); keurMissie(); veranderd();
 }
 function legHand(q, r, rot) {
+  if (samen?.strijd) { legStrijd(q, r, rot); return; }
   const h = hand[0], soorten = delen(h), T = era.tegels[soorten[0]];
   const stond = Object.fromEntries(soorten.map(s => [s, new Set(DIRS.map(([a, b]) => tegels.get(sleutel(q + a, r + b))).filter(t => t && opVoor(t, s)))]));
   const los = maakTegel(q, r, h); if (los.deel) los.rot = rot ?? besteRot(los); verbindRivier(los, true); const P0 = telPunten(los);
@@ -350,13 +352,13 @@ const beelden = {}; let proef = false;
 function maakBeelden() {
   proef = true; const n = 168, cam = new THREE.PerspectiveCamera(24, 1, .1, 50), c = document.createElement('canvas'); c.width = c.height = n;
   renderer.setPixelRatio(1); renderer.setSize(n, n, false); renderer.setClearColor(0, 0); scene.fog.near = 90; scene.fog.far = 99; zon.position.set(-9, 20, 8); zon.target.position.set(0, 0, 0);
-  const schiet = (id, type, geb) => {
-    const t = maakTegel(0, 0, type); if (geb) t.gebs.push(maakGeb(geb, 0, true)); kleed(t); zetDier(t, null); P.aarde.mesh.visible = P.wolk.mesh.visible = false;
+  const schiet = (id, type, geb, model) => {
+    const t = maakTegel(0, 0, type); t.bezet = !!model; if (geb) t.gebs.push(maakGeb(geb, 0, true)); kleed(t); zetDier(t, null); const los = model && new THREE.Mesh(model, MAT); if (los) scene.add(los); P.aarde.mesh.visible = P.wolk.mesh.visible = false;
     const w = [...molens.values()][0]; if (w) w.rotation.z = .5;
     cam.position.set(1.6, geb ? 2.7 : 3.5, 4.6); cam.lookAt(0, geb ? .16 : .12, geb ? -.48 : 0); cam.fov = geb ? 10 : 23; cam.updateProjectionMatrix(); vulPools(0, 0, 9); renderer.render(scene, cam);
-    const x = c.getContext('2d'); x.clearRect(0, 0, n, n); x.drawImage(doek, 0, 0); beelden[id] = c.toDataURL(); ruim(t); wisSpeciaal(t); rokers.clear();
+    const x = c.getContext('2d'); x.clearRect(0, 0, n, n); x.drawImage(doek, 0, 0); beelden[id] = c.toDataURL(); ruim(t); wisSpeciaal(t); rokers.clear(); if (los) scene.remove(los);
   };
-  TYPES.forEach(t => { schiet(t, t); era.mengsels[t]?.forEach(m => schiet(t + '+' + m, t + '+' + m)); }); Object.keys(era.recepten).forEach(g => schiet(g, 'weide', g));
+  TYPES.forEach(t => { schiet(t, t); era.mengsels[t]?.forEach(m => schiet(t + '+' + m, t + '+' + m)); }); Object.keys(era.recepten).forEach(g => schiet(g, 'weide', g)); Object.keys(LEGER).forEach(m => schiet('m_' + m, 'weide', null, landGeos()[m]));
   for (const s of TYPES) for (const [i, G] of PROJECT[s].entries()) { // projecten, los gefotografeerd
     const a = plaats(G.pool, 0, 0, 0, { ry: .35 }), rad = G.rad && projectRad(G, 0, 0, .35);
     cam.position.set(1.6, 2.7, 4.6); cam.lookAt(0, .55, 0); cam.fov = 21; cam.updateProjectionMatrix(); vulPools(0, 0, 9); renderer.render(scene, cam);

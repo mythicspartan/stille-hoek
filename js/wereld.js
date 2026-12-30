@@ -183,7 +183,8 @@ function kleed(t) {
   const hoofd = nu, tweede = t.super ? null : t.deel, hier = soort => hoofd === soort || tweede === soort ? (nu = soort, true) : false;
   const droog = (x, z) => t.veld(x, z) < -.03;
   const PP = t.pr && punt(t.pr.v), vrijVan = (x, z) => !PP || Math.hypot(x - PP[0], z - PP[1]) > .92;
-  const mag = (x, z) => vrijVan(x, z) && (hoofd === 'water' ? t.veld(x, z) > .2 : tweede === 'water' && nu === 'water' ? t.veld(x, z) > .17 : droog(x, z) && (!tweede || tweede === 'rivier' || tweede === 'water' || inDeel(t, x, z) === (nu === tweede)));
+  const mag = (x, z) => !t.bezet && vrijVan(x, z) && // bezet: hier staat een legertegel of burcht
+    (hoofd === 'water' ? t.veld(x, z) > .2 : tweede === 'water' && nu === 'water' ? t.veld(x, z) > .17 : droog(x, z) && (!tweede || tweede === 'rivier' || tweede === 'water' || inDeel(t, x, z) === (nu === tweede)));
   const zoekPlek = r => { let a = R(0, 6.28); for (let i = 0; i < 14; i++, a += .45) { const x = Math.cos(a) * r, z = Math.sin(a) * r; if (mag(x, z)) return [x, z]; } return null; };
   const variant = ((t.q - t.r) % 3 + 3) % 3; // buren hebben altijd een andere variant
   if (hoofd !== 'bos' && tweede !== 'bos') t.trees = null;

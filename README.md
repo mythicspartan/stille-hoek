@@ -50,4 +50,4 @@ Verander `era.start` in `js/data.js` niet meer: gezamenlijke werelden beginnen d
 
 ## Veroveren
 
-Tegen elkaar op een vaste kaart van 91 tegels (`js/strijd.js`), in dezelfde database. De regels in `firebase-regels.json` zijn daarvoor uitgebreid: publiceer ze opnieuw na een wijziging. De server weigert een aanval als een van beide spelers op vrede staat, als de ander er niet is, of als de tegel intussen veranderd is. Het aantal soldaten en het goud worden niet door de server nagerekend.
+Tegen elkaar, ieder vanaf een eigen eiland (`js/strijd.js`), in dezelfde database. Bovenin dat bestand staan alle getallen voor de balans (`STRIJD`) en de legertegels (`LEGER`). De regels in `firebase-regels.json` weigeren het innemen van een tegel als een van beide spelers op vrede staat, als de ander er niet is, of als de tegel intussen veranderd is. Soldaten, goud en katapultschoten worden niet door de server nagerekend.

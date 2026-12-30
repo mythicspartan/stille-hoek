@@ -31,10 +31,13 @@ function luister(S, opNieuws) {
   let bron = null, gezien = Date.now();
   const verwerk = l => { const raak = new Set(); const land = new Set(); let spelers = false, hier = false, alles = false;
     for (const [pad, w] of l) { const d = pad.split('/').filter(Boolean); if (d[0] === 'land' && d.length === 3 && w && S.boom.land?.[d[1]]?.[d[2]]?.w > w.w) continue; // ouder nieuws dan we al hebben
-      S.boom = zetPad(S.boom, d, w) || {}; if (!d.length) alles = true; else if (d[0] === 'tegels') d[1] ? raak.add(d[1].replace('_', ',')) : alles = true; else if (d[0] === 'spelers') spelers = true; else if (d[0] === 'hier') hier = true; else if (d[0] === 'land') d[2] ? land.add(d[2].replace('_', ',')) : S.basis.forEach((_, k) => land.add(k)); }
+      S.boom = zetPad(S.boom, d, w) || {}; if (!d.length) alles = true; else if (d[0] === 'tegels') d[1] ? raak.add(S.naarK(d[1]) || '') : alles = true; else if (d[0] === 'spelers') spelers = true; else if (d[0] === 'hier') hier = true; else if (d[0] === 'land') d[2] ? land.add(d[2].replace('_', ',')) : S.basis.forEach((_, k) => land.add(k)); }
     if (alles) S.basis.forEach((_, k) => land.add(k));
-    if (alles || raak.size) { const oud = S.docs; S.docs = new Map(Object.entries(S.boom.tegels || {}).filter(([k]) => /^-?\d{1,4}_-?\d{1,4}$/.test(k)).map(([k, d]) => [k.replace('_', ','), d])); if (alles) for (const k of new Set([...oud.keys(), ...S.docs.keys()])) if (JSON.stringify(oud.get(k)) !== JSON.stringify(S.docs.get(k))) raak.add(k); }
-    opNieuws(raak, spelers || alles, hier || alles, land); };
+    if (alles || raak.size) { const oud = S.docs; S.leesTegels(); if (alles) for (const k of new Set([...oud.keys(), ...S.docs.keys()])) if (JSON.stringify(oud.get(k)) !== JSON.stringify(S.docs.get(k))) raak.add(k); }
+    raak.delete(''); opNieuws(raak, spelers || alles, hier || alles, land); };
+  // Bij Veroveren heeft elke ronde zijn eigen strook van 100 breed in de opslag.
+  S.naarK = id => { if (!/^-?\d{1,4}_-?\d{1,4}$/.test(id)) return null; if (!S.strijd) return id.replace('_', ','); const [q, r] = id.split('_').map(Number), x = q - 100 * S.strijd.ronde; return Math.abs(x) < 50 ? sleutel(x, r) : null; };
+  S.leesTegels = () => { S.docs = new Map(Object.entries(S.boom.tegels || {}).map(([id, d]) => [S.naarK(id), d]).filter(([k]) => k)); };
   S.verwerk = verwerk;
   const open = () => { bron?.close(); gezien = Date.now(); bron = new EventSource(adres(S.code));
     const hoor = f => e => { gezien = Date.now(); if (S.dicht) return; try { f(JSON.parse(e.data)); } catch (x) { console.warn(x); } };
@@ -156,7 +159,7 @@ function toonSpelers() {
 }
 // Laat anderen zien dat je er bent en waar je een tegel past. Wie 80 seconden niets laat horen, telt niet meer mee.
 function samenPlek(ook) {
-  const S = samen; if (!S || document.hidden) return; const plek = proefT ? [proefT.t.q, proefT.t.r] : null, s = String(plek); if (s === S.plekWas && !ook) return; S.plekWas = s; clearTimeout(S.plekT);
+  const S = samen; if (!S || document.hidden) return; const plek = proefT && !S.strijd ? [proefT.t.q, proefT.t.r] : null, s = String(plek); if (s === S.plekWas && !ook) return; S.plekWas = s; clearTimeout(S.plekT);
   S.plekT = setTimeout(() => { if (samen === S) stuur(S.code, '/hier/' + S.id, 'PUT', { naam: S.ik.naam, ts: { '.sv': 'timestamp' }, ...(plek ? { q: plek[0], r: plek[1] } : {}) }).catch(() => { }); }, ook ? 0 : 250);
 }
 function ikBenWeg(S) { clearTimeout(S.plekT); stuur(S.code, '/hier/' + S.id, 'DELETE', undefined, { keepalive: true }).catch(() => { }); }
@@ -173,7 +176,7 @@ function toonHier() {
 let samenPoging = 0, samenCode = null;
 let samenTegen = false; const codeSleutel = tegen => OPSLAG + (tegen ? '-code-strijd' : '-code');
 function samenTekst(s) {
-  const T = { samen: ['Samen bouwen', 'Iedereen krijgt zijn eigen tegels en materialen. De punten gaan in één pot, waar je samen projecten van koopt. Je eigen wereld blijft gewoon bestaan.', 'Nieuwe gezamenlijke wereld'], tegen: ['Veroveren', 'Iedereen begint met een burcht in een eigen hoek van dezelfde kaart. Je tegels leveren goud op, met goud train je soldaten en met soldaten verover je tegels. Vrede kan altijd: één tik, en niemand kan je tegels nog pakken.', 'Nieuwe kaart maken'], link: ['Meedoen', 'Je hebt een link gekregen naar een gedeelde wereld. Vul je naam in en doe mee. Je eigen wereld blijft gewoon bestaan.', 'Nieuwe gezamenlijke wereld'] }[s];
+  const T = { samen: ['Samen bouwen', 'Iedereen krijgt zijn eigen tegels en materialen. De punten gaan in één pot, waar je samen projecten van koopt. Je eigen wereld blijft gewoon bestaan.', 'Nieuwe gezamenlijke wereld'], tegen: ['Veroveren', 'Iedereen begint op een eigen eiland. Leg tegels om te groeien: land voor goud, kazernes, havens en katapulten om aan te vallen, muren en torens om je te verdedigen. Verover de burchten van de anderen. Vrede kan altijd: één tik, en niemand kan je tegels nog pakken.', 'Nieuwe eilanden maken'], link: ['Meedoen', 'Je hebt een link gekregen naar een gedeelde wereld. Vul je naam in en doe mee. Je eigen wereld blijft gewoon bestaan.', 'Nieuwe gezamenlijke wereld'] }[s];
   $('samen-titel').textContent = T[0]; $('samen-uitleg').textContent = T[1]; $('samen-maak').textContent = T[2];
 }
 function toonSamen(code, tegen) {
@@ -196,11 +199,11 @@ async function startSamen(hoe) { // hoe: 'verder', 'link' of 'nieuw'
   S = { code, id: lokaal(OPSLAG + '-ik', () => willekeurig(10)), basis: basisTegels(), boom: {}, docs: new Map(), bezig: new Map(), rij: Promise.resolve(), wachtend: 0, hier: [], ringen: new Map(), stop: [], ik: null, aan: true, scheef: 0, plekWas: 'x', dicht: false };
   S.mij = () => JSON.parse(JSON.stringify(S.ik)); const laat = setTimeout(() => mis('De gezamenlijke wereld is nu niet bereikbaar. Probeer het later nog eens.'), 20000);
   S.stop.push(() => { clearTimeout(laat); S.dicht = true; });
-  luister(S, (raak, spelers, hier, land) => { if (samen === S) { if (S.strijd) { if (hier) toonHier(); if (spelers) { toonSpelers(); tekenLand(); } strijdNieuws(land); return; } if (raak.size) verzoen(raak); if (spelers) toonPot(); if (hier) toonHier(); return; } clearTimeout(laat); if (weg()) S.stop.forEach(f => f()); else if (!S.binnen) { S.binnen = true; { if (S.boom.soort === 'strijd') maakStrijd(S); gaSamen(S, netteNaam(naam)); } } });
+  luister(S, (raak, spelers, hier, land) => { if (samen === S) { if (S.strijd) { if (hier) toonHier(); if (spelers) { toonSpelers(); tekenLand(); } strijdNieuws(land, raak); return; } if (raak.size) verzoen(raak); if (spelers) toonPot(); if (hier) toonHier(); return; } clearTimeout(laat); if (weg()) S.stop.forEach(f => f()); else if (!S.binnen) { S.binnen = true; { if (S.boom.soort === 'strijd') maakStrijd(S); gaSamen(S, netteNaam(naam)); } } });
 }
 function gaSamen(S, naam) {
   const oud = S.boom.spelers?.[S.id], getallen = o => Object.fromEntries(TYPES.map(s => [s, heel(o?.[s])]));
-  S.ik = { naam, n: heel(oud?.n), plus: getallen(oud?.plus), min: getallen(oud?.min), ...(S.strijd ? { strijd: oud?.strijd !== false, kroon: heel(oud?.kroon), ...(Number.isInteger(oud?.kl) ? { kl: oud.kl } : {}) } : {}) };
+  S.ik = { naam, n: heel(oud?.n, S.strijd ? 1e15 : 1e6), plus: getallen(oud?.plus), min: getallen(oud?.min), ...(S.strijd ? { strijd: oud?.strijd !== false, kroon: heel(oud?.kroon), ...(Number.isInteger(oud?.kl) ? { kl: oud.kl } : {}) } : {}) };
   schrijf(); // de wereld waar je was veilig wegleggen
   const d = lees(samenSleutel(S.code)), ks = new Set([...S.basis.keys(), ...S.docs.keys()]), l = [...ks].map(k => [k, gewenst(S, k)]).filter(x => x[1]);
   try { localStorage.setItem(codeSleutel(!!S.strijd), S.code); } catch { }
